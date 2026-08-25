@@ -39,7 +39,10 @@ def handle(file_exchange, **kwargs):
         if file.content:
             print(file.info)
             bytes_ = file.content
-            with tempfile.NamedTemporaryFile(suffix=file.name) as path:
+            # only trust the extension of the client-provided name so that the
+            # temporary file cannot be written outside of the temporary directory
+            suffix = Path(Path(file.name).name).suffix
+            with tempfile.NamedTemporaryFile(suffix=suffix) as path:
                 with Path(path.name).open('wb') as f:
                     f.write(bytes_)
                 ds = pv.read(path.name)
