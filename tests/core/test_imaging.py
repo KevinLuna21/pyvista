@@ -57,3 +57,17 @@ def test_sample_function(dtype):
         assert_allclose(mesh.dimensions, dim)
         assert_allclose(mesh.bounds, bounds)
         assert mesh[scalar_arr_name].dtype == dtype
+
+
+@pytest.mark.parametrize('dtype', [np.int64, np.uint64])
+def test_sample_function_64bit_windows_raises(monkeypatch, dtype):
+    monkeypatch.setattr(os, 'name', 'nt')
+    perlin = pv.perlin_noise(0.1, (1, 1, 1), (0, 0, 0))
+    with pytest.raises(ValueError, match='only supports int32 or smaller'):
+        pv.sample_function(perlin, output_type=dtype)
+
+
+def test_sample_function_invalid_output_type():
+    perlin = pv.perlin_noise(0.1, (1, 1, 1), (0, 0, 0))
+    with pytest.raises(ValueError, match='Invalid output_type'):
+        pv.sample_function(perlin, output_type=np.complex128)

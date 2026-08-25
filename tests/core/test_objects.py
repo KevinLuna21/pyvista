@@ -198,6 +198,25 @@ def test_table_pandas():
     assert df.equals(table.to_pandas())
 
 
+def test_table_n_rows_setter():
+    table = pv.Table({'foo': np.arange(50.0)})
+    table.n_rows = 10
+    assert table.n_rows == 10
+    assert table['foo'].size == 10
+
+
+def test_table_ipython_key_completions():
+    table = pv.Table({'foo': np.arange(5.0), 'bar': np.arange(5.0)})
+    assert table._ipython_key_completions_() == table.keys()
+
+
+def test_table_remove_array():
+    table = pv.Table({'foo': np.arange(5.0), 'bar': np.arange(5.0)})
+    table._remove_array(None, 'foo')
+    assert 'foo' not in table.keys()
+    assert 'bar' in table.keys()
+
+
 def test_table_iter():
     nr, nc = 50, 3
     arrays = np.random.default_rng().random((nr, nc))
@@ -213,3 +232,13 @@ def test_get_data_range():
     nanmin, nanmax = table.get_data_range()
     assert nanmin == np.nanmin(arrays[:, 0])
     assert nanmax == np.nanmax(arrays[:, 0])
+
+
+@pytest.mark.parametrize(
+    'array_dict',
+    [{}, {'foo': np.array(['a', 'b', 'c'])}],
+    ids=['no_arrays', 'non_numeric_array'],
+)
+def test_get_data_range_nan(array_dict):
+    table = pv.Table(array_dict) if array_dict else pv.Table()
+    assert np.all(np.isnan(table.get_data_range()))
