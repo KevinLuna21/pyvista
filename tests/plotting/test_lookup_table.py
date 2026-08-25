@@ -223,6 +223,10 @@ def test_call(lut):
 
     assert lut.map_value(0.5) == lut.map_value(0.5)
 
+    with pytest.raises(TypeError, match='expects a single value or an iterable') as exc_info:
+        lut(None)
+    assert exc_info.value.__cause__ is not None
+
 
 def test_custom_opacity(lut, skip_check_gc):
     values_copy = lut.values.copy()

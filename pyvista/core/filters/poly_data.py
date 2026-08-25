@@ -2598,8 +2598,8 @@ class PolyDataFilters(DataSetFilters):
             for key in self.cell_data:
                 try:
                     newmesh.cell_data[key] = self.cell_data[key][fmask]
-                except:
-                    warnings.warn(f'Unable to pass cell key {key} onto reduced mesh')
+                except Exception as err:
+                    warnings.warn(f'Unable to pass cell key {key} onto reduced mesh:\n{err}')
 
         # Return vtk surface and reverse indexing array
         if inplace:

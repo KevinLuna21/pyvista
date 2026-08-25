@@ -3135,7 +3135,7 @@ class DataSetFilters:
         if inplace:
             try:
                 self.copy_from(output, deep=False)  # type: ignore[attr-defined]
-            except:
+            except TypeError:
                 pass
             else:
                 return self
