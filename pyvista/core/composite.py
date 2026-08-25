@@ -35,6 +35,8 @@ from .utilities.arrays import FieldAssociation
 from .utilities.geometric_objects import Box
 from .utilities.helpers import is_pyvista_dataset
 from .utilities.helpers import wrap
+from .utilities.misc import _attributes_repr_text
+from .utilities.misc import _format_attribute_rows
 
 if TYPE_CHECKING:  # pragma: no cover
     from collections.abc import Iterable
@@ -935,14 +937,7 @@ class MultiBlock(
         fmt += '<table>\n'
         fmt += f'<tr><th>{type(self).__name__}</th><th>Values</th></tr>\n'
         row = '<tr><td>{}</td><td>{}</td></tr>\n'
-
-        # now make a call on the object to get its attributes as a list of len 2 tuples
-        for attr in self._get_attrs():
-            try:
-                fmt += row.format(attr[0], attr[2].format(*attr[1]))
-            except:
-                fmt += row.format(attr[0], attr[2].format(attr[1]))
-
+        fmt += _format_attribute_rows(self._get_attrs(), row)
         fmt += '</table>\n'
         fmt += '\n'
         fmt += '</td><td>'
@@ -962,17 +957,7 @@ class MultiBlock(
 
     def __repr__(self) -> str:
         """Define an adequate representation."""
-        # return a string that is Python console friendly
-        fmt = f'{type(self).__name__} ({hex(id(self))})\n'
-        # now make a call on the object to get its attributes as a list of len 2 tuples
-        max_len = max(len(attr[0]) for attr in self._get_attrs()) + 4
-        row = '  {:%ds}{}\n' % max_len
-        for attr in self._get_attrs():
-            try:
-                fmt += row.format(attr[0], attr[2].format(*attr[1]))
-            except:
-                fmt += row.format(attr[0], attr[2].format(attr[1]))
-        return fmt.strip()
+        return _attributes_repr_text(self)
 
     def __str__(self) -> str:
         """Return the str representation of the multi block."""

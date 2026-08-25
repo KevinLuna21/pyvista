@@ -9,6 +9,7 @@ import sys
 import threading
 import traceback
 from typing import TYPE_CHECKING
+from typing import Any
 from typing import Sequence
 from typing import TypeVar
 import warnings
@@ -17,6 +18,10 @@ import numpy as np
 
 if TYPE_CHECKING:  # pragma: no cover
     from .._typing_core import VectorLike
+    from ..dataobject import DataObject
+
+# Attribute name, value(s), and format string of the value(s), as returned by `_get_attrs`
+_AttrsType = Sequence[tuple[str, Any, str]]
 
 T = TypeVar('T', bound='AnnotatedIntEnum')
 
@@ -314,3 +319,74 @@ def _reciprocal(x, tol=1e-8):
     x[~zero] = np.reciprocal(x[~zero])
     x[zero] = 0
     return x
+
+
+def _format_attribute_rows(
+    attrs: _AttrsType,
+    row_template: str,
+    name_suffix: str = '',
+) -> str:
+    """Format attributes as rows of text.
+
+    Parameters
+    ----------
+    attrs : sequence[tuple[str, Any, str]]
+        Attributes to format as returned by ``_get_attrs``. Each attribute is a
+        tuple of its name, its value(s), and a format string for its value(s).
+
+    row_template : str
+        Format string with two fields used to lay out the name and the
+        formatted value of every attribute.
+
+    name_suffix : str, default: ''
+        String appended to every attribute name.
+
+    Returns
+    -------
+    str
+        Concatenated rows, one for each attribute.
+
+    """
+    rows = ''
+    for name, value, value_format in attrs:
+        # Values may be a sequence of values or a single value
+        try:
+            formatted_value = value_format.format(*value)
+        except Exception:
+            formatted_value = value_format.format(value)
+        rows += row_template.format(f'{name}{name_suffix}', formatted_value)
+    return rows
+
+
+def _attributes_repr_text(
+    obj: DataObject,
+    name_suffix: str = '',
+    extra_attrs: _AttrsType = (),
+) -> str:
+    """Return a console-friendly representation of an object's attributes.
+
+    Parameters
+    ----------
+    obj : DataObject
+        Object with a ``_get_attrs`` method.
+
+    name_suffix : str, default: ''
+        String appended to every attribute name.
+
+    extra_attrs : sequence[tuple[str, Any, str]], default: ()
+        Additional attributes to append to those of ``obj``. These do not
+        affect the width of the name column.
+
+    Returns
+    -------
+    str
+        Representation of the object and its attributes.
+
+    """
+    attrs = obj._get_attrs()
+    max_len = max(len(attr[0]) for attr in attrs) + 4
+    row_template = '  {:%ds}{}\n' % max_len
+    text = f'{type(obj).__name__} ({hex(id(obj))})\n'
+    text += _format_attribute_rows(attrs, row_template, name_suffix)
+    text += _format_attribute_rows(extra_attrs, row_template, name_suffix)
+    return text.strip()
