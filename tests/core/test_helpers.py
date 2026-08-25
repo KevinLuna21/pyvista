@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import re
+
+import meshio
 import numpy as np
 import pytest
 import trimesh
@@ -70,6 +73,32 @@ def test_wrap_trimesh():
 
     assert mesh_with_uv.active_texture_coordinates is not None
     assert np.allclose(mesh_with_uv.active_texture_coordinates, uvs)
+
+
+def test_wrap_meshio():
+    points = np.array([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]])
+    faces = np.array([[0, 1, 2]])
+    mesh = pv.wrap(meshio.Mesh(points=points, cells=[('triangle', faces)]))
+    assert isinstance(mesh, pv.UnstructuredGrid)
+    assert np.allclose(mesh.points, points)
+    assert np.allclose(mesh.cells, [3, *faces[0]])
+
+
+def test_wrap_ndarray_raises():
+    with pytest.raises(NotImplementedError, match='NumPy array could not be wrapped pyvista.'):
+        pv.wrap(np.zeros((5, 2)))
+
+
+def test_wrap_unsupported_vtk_class_raises():
+    match = 'VTK data type (vtkSphereSource) is not currently supported by pyvista.'
+    with pytest.raises(TypeError, match=re.escape(match)):
+        pv.wrap(vtk.vtkSphereSource())
+
+
+def test_wrap_unsupported_type_raises():
+    match = "Unable to wrap (<class 'str'>) into a pyvista type."
+    with pytest.raises(NotImplementedError, match=re.escape(match)):
+        pv.wrap('not a mesh')
 
 
 def test_make_tri_mesh(sphere):

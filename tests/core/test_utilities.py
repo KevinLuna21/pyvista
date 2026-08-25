@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+from collections import deque
 import json
 import os
 from pathlib import Path
 import pickle
 import re
 import shutil
+import signal
 import sys
+import threading
 from unittest import mock
 import warnings
 
@@ -34,11 +37,16 @@ from pyvista.core.utilities.arrays import vtk_id_list_to_array
 from pyvista.core.utilities.docs import linkcode_resolve
 from pyvista.core.utilities.fileio import get_ext
 from pyvista.core.utilities.helpers import is_inside_bounds
+from pyvista.core.utilities.misc import AnnotatedIntEnum
 from pyvista.core.utilities.misc import assert_empty_kwargs
 from pyvista.core.utilities.misc import check_valid_vector
+from pyvista.core.utilities.misc import conditional_decorator
 from pyvista.core.utilities.misc import has_module
 from pyvista.core.utilities.misc import no_new_attr
+from pyvista.core.utilities.misc import threaded
+from pyvista.core.utilities.misc import try_callback
 from pyvista.core.utilities.observers import Observer
+from pyvista.core.utilities.observers import ProgressMonitor
 from pyvista.core.utilities.points import vector_poly_data
 from pyvista.core.utilities.transform import Transform
 from pyvista.plotting.prop3d import _orientation_as_rotation_matrix
@@ -278,9 +286,55 @@ def test_is_inside_bounds():
     assert not is_inside_bounds((12, 12, 12), bnds)
 
 
+@pytest.mark.parametrize('point', [0.5, -1.0])
+def test_is_inside_bounds_scalar_point(point):
+    assert is_inside_bounds(point, (0.0, 1.0)) == (point == 0.5)
+
+
+def test_is_inside_bounds_deque_point():
+    assert is_inside_bounds(deque([0.5, 0.5]), deque([0.0, 1.0, 0.0, 1.0]))
+    assert not is_inside_bounds(deque([0.5, 2.0]), deque([0.0, 1.0, 0.0, 1.0]))
+
+
+@pytest.mark.parametrize('bounds', [(0.0, 1.0, 0.0, 1.0), (0.0, 1.0, 0.0, 1.0, 0.0)])
+def test_is_inside_bounds_raises_dimension_mismatch(bounds):
+    with pytest.raises(ValueError, match='Bounds mismatch point dimensionality'):
+        is_inside_bounds((0.5, 0.5, 0.5), bounds)
+
+
+def test_is_inside_bounds_raises_invalid_point():
+    with pytest.raises(TypeError, match=re.escape("Unknown input data type (<class 'dict'>)")):
+        is_inside_bounds({'x': 0.5}, (0.0, 1.0, 0.0, 1.0, 0.0, 1.0))
+
+
 def test_voxelize(uniform):
     vox = pv.voxelize(uniform, 0.5)
     assert vox.n_cells
+
+
+def test_voxelize_wraps_vtk_dataset(uniform):
+    vtk_dataset = vtk.vtkImageData()
+    vtk_dataset.ShallowCopy(uniform)
+    assert pv.voxelize(vtk_dataset, 0.5).n_cells == pv.voxelize(uniform, 0.5).n_cells
+
+
+def test_create_grid(uniform):
+    dimensions = (5, 6, 7)
+    grid = pv.create_grid(uniform, dimensions=dimensions)
+    assert grid.dimensions == dimensions
+    assert grid.bounds == uniform.bounds
+
+
+def test_create_grid_singleton_dimension(uniform):
+    # a dimension of one must not lead to a division by zero when computing the spacing
+    grid = pv.create_grid(uniform, dimensions=(1, 6, 7))
+    assert grid.dimensions == (1, 6, 7)
+    assert np.all(np.array(grid.spacing) > 0)
+
+
+def test_create_grid_raises(uniform):
+    with pytest.raises(NotImplementedError, match='Please specify dimensions.'):
+        pv.create_grid(uniform, dimensions=None)
 
 
 def test_voxelize_non_uniform_density(uniform):
@@ -480,6 +534,24 @@ def test_progress_monitor():
     assert isinstance(ugrid, pv.UnstructuredGrid)
 
 
+def test_progress_monitor_no_tqdm(monkeypatch):
+    monkeypatch.setitem(sys.modules, 'tqdm', None)
+    with pytest.raises(ImportError, match='Please install `tqdm` to monitor algorithms.'):
+        ProgressMonitor(vtk.vtkSphereSource())
+
+
+def test_progress_monitor_interrupt_aborts_algorithm():
+    alg = vtk.vtkSphereSource()
+    monitor = ProgressMonitor(alg)
+    assert not monitor._interrupt_signal_received
+
+    monitor.handler(signal.SIGINT, None)
+    assert monitor._interrupt_signal_received == (signal.SIGINT, None)
+
+    monitor(alg)
+    assert alg.GetAbortExecute()
+
+
 def test_observer():
     msg = 'KIND: In PATH, line 0\nfoo (ADDRESS): ALERT'
     obs = Observer()
@@ -506,6 +578,96 @@ def test_check_valid_vector():
     with pytest.raises(ValueError, match='length three'):
         check_valid_vector([0, 1])
     check_valid_vector([0, 1, 2])
+
+
+@pytest.mark.parametrize('point', [0.0, {'x': 0, 'y': 1, 'z': 2}])
+def test_check_valid_vector_raises_not_iterable(point):
+    with pytest.raises(TypeError, match='must be a length three iterable of floats.'):
+        check_valid_vector(point)
+
+
+def test_check_valid_vector_default_name():
+    with pytest.raises(ValueError, match='Vector must be a length three iterable of floats.'):
+        check_valid_vector([0, 1])
+
+
+class _AnnotatedEnum(AnnotatedIntEnum):
+    FOO = (0, 'Foo')
+    BAR = (1, 'Bar')
+
+
+@pytest.mark.parametrize(
+    'value',
+    [_AnnotatedEnum.BAR, 1, 'bar', 'BAR'],
+)
+def test_annotated_int_enum_from_any(value):
+    assert _AnnotatedEnum.from_any(value) is _AnnotatedEnum.BAR
+
+
+def test_annotated_int_enum_from_any_raises():
+    with pytest.raises(ValueError, match='_AnnotatedEnum has no value matching 1.5'):
+        _AnnotatedEnum.from_any(1.5)
+
+
+def test_annotated_int_enum_from_str_raises():
+    with pytest.raises(ValueError, match='_AnnotatedEnum has no value matching baz'):
+        _AnnotatedEnum.from_str('baz')
+
+
+def test_try_callback_warns_with_traceback():
+    def callback(arg):
+        raise RuntimeError(f'bad callback with {arg}')
+
+    with pytest.warns(UserWarning, match='Encountered issue in callback') as warning:
+        try_callback(callback, 'foo')
+    assert 'RuntimeError: bad callback with foo' in str(warning[0].message)
+
+
+def test_threaded():
+    calls = {}
+
+    @threaded
+    def func(value):
+        calls['thread'] = threading.current_thread()
+        calls['value'] = value
+
+    thread = func('foo')
+    thread.join()
+    assert calls['value'] == 'foo'
+    assert calls['thread'] is not threading.current_thread()
+
+
+@pytest.mark.parametrize(('condition', 'expected'), [(True, 84), (False, 42)])
+def test_conditional_decorator(condition, expected):
+    def double(func):
+        def wrapper(value):  # numpydoc ignore=GL08
+            return 2 * func(value)
+
+        return wrapper
+
+    @conditional_decorator(double, condition)
+    def func(value):
+        return value
+
+    assert func(42) == expected
+
+
+@pytest.mark.parametrize(
+    ('connectivity', 'expected'),
+    [
+        ([], 0),
+        ([3, 0, 1, 2], 1),
+        ([3, 0, 1, 2, 3, 3, 4, 5], 2),
+        ([2, 0, 1, 4, 2, 3, 4, 5, 1, 6], 3),
+    ],
+)
+def test_ncells_from_cells(connectivity, expected):
+    assert cells.ncells_from_cells(np.array(connectivity, dtype=int)) == expected
+
+
+def test_ncells_from_cells_matches_mesh():
+    mesh = pv.Sphere()
+    assert cells.ncells_from_cells(mesh.faces) == mesh.n_cells
 
 
 def test_cells_dict_utils():
@@ -538,6 +700,35 @@ def test_apply_transformation_to_points():
     r = transformations.apply_transformation_to_points(tf, points, inplace=True)
     assert r is None
     assert mesh.points == pytest.approx(2 * points_orig)
+
+
+def test_rotation():
+    rotation = np.array([[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]])
+    trans = transformations.rotation(rotation)
+    expected = np.eye(4)
+    expected[:3, :3] = rotation
+    assert trans == pytest.approx(expected)
+
+
+def test_rotation_about_point():
+    rotation = np.array([[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]])
+    point = (1.0, 2.0, 3.0)
+    trans = transformations.rotation(rotation, point=point)
+
+    # the center of rotation is a fixed point of the transformation
+    assert trans @ [*point, 1.0] == pytest.approx([*point, 1.0])
+
+    # the origin is rotated about the point
+    assert trans @ [0.0, 0.0, 0.0, 1.0] == pytest.approx([3.0, 1.0, 0.0, 1.0])
+
+    # the transpose of the rotation gives the inverse transformation
+    trans_inv = transformations.rotation(rotation.T, point=point)
+    assert trans_inv @ trans == pytest.approx(np.eye(4))
+
+
+def test_rotation_raises():
+    with pytest.raises(TypeError, match='Input transform must be one of'):
+        transformations.rotation(np.eye(4))
 
 
 def _generate_vtk_err():
@@ -579,6 +770,20 @@ def test_vtk_error_catcher():
     error_catcher = pv.core.utilities.observers.VtkErrorCatcher(raise_errors=True)
     with error_catcher:
         pass
+
+
+def test_set_error_output_file(tmp_path):
+    filename = tmp_path / 'vtk_errors.txt'
+    original_window = vtk.vtkOutputWindow.GetInstance()
+    try:
+        file_window, output_window = pv.set_error_output_file(filename)
+        assert isinstance(file_window, vtk.vtkFileOutputWindow)
+        assert output_window.GetInstance() is file_window
+        _generate_vtk_err()
+    finally:
+        vtk.vtkOutputWindow.SetInstance(original_window)
+    assert filename.is_file()
+    assert filename.read_text()
 
 
 def test_axis_angle_rotation():
