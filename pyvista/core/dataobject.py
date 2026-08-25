@@ -23,6 +23,8 @@ from .utilities.arrays import _SerializedDictArray
 from .utilities.fileio import read
 from .utilities.fileio import set_vtkwriter_mode
 from .utilities.helpers import wrap
+from .utilities.misc import _attributes_repr_text
+from .utilities.misc import _format_attribute_rows
 from .utilities.misc import abstract_class
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -243,12 +245,7 @@ class DataObject:
             fmt += "<table style='width: 100%;'>\n"
             fmt += f'<tr><th>{type(self).__name__}</th><th>Information</th></tr>\n'
             row = '<tr><td>{}</td><td>{}</td></tr>\n'
-            # now make a call on the object to get its attributes as a list of len 2 tuples
-            for attr in self._get_attrs():
-                try:
-                    fmt += row.format(attr[0], attr[2].format(*attr[1]))
-                except:
-                    fmt += row.format(attr[0], attr[2].format(attr[1]))
+            fmt += _format_attribute_rows(self._get_attrs(), row)
             if hasattr(self, 'n_arrays'):
                 fmt += row.format('N Arrays', self.n_arrays)
             fmt += '</table>\n'
@@ -261,22 +258,8 @@ class DataObject:
                 return None
             return fmt
         # Otherwise return a string that is Python console friendly
-        fmt = f'{type(self).__name__} ({hex(id(self))})\n'
-        # now make a call on the object to get its attributes as a list of len 2 tuples
-        # get longest row header
-        max_len = max(len(attr[0]) for attr in self._get_attrs()) + 4
-
-        # now make a call on the object to get its attributes as a list of len
-        # 2 tuples
-        row = '  {:%ds}{}\n' % max_len
-        for attr in self._get_attrs():
-            try:
-                fmt += row.format(attr[0] + ':', attr[2].format(*attr[1]))
-            except:
-                fmt += row.format(attr[0] + ':', attr[2].format(attr[1]))
-        if hasattr(self, 'n_arrays'):
-            fmt += row.format('N Arrays:', self.n_arrays)
-        return fmt.strip()
+        extra_attrs = [('N Arrays', self.n_arrays, '{}')] if hasattr(self, 'n_arrays') else []
+        return _attributes_repr_text(self, name_suffix=':', extra_attrs=extra_attrs)
 
     def _repr_html_(self):  # pragma: no cover
         """Return a pretty representation for Jupyter notebooks.
