@@ -122,7 +122,7 @@ class Observer:
         regex = re.compile(r'([A-Z]+):\sIn\s(.+),\sline\s.+\n\w+\s\((.+)\):\s(.+)')
         try:
             kind, path, address, alert = regex.findall(message)[0]
-        except:
+        except IndexError:
             return '', '', '', message
         else:
             return kind, path, address, alert

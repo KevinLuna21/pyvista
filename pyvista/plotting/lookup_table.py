@@ -1127,5 +1127,7 @@ class LookupTable(_vtk.vtkLookupTable):
         else:
             try:
                 return np.array([self.map_value(item) for item in value])
-            except:
-                raise TypeError('LookupTable __call__ expects a single value or an iterable.')
+            except TypeError as err:
+                raise TypeError(
+                    'LookupTable __call__ expects a single value or an iterable.'
+                ) from err

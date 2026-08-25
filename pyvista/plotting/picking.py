@@ -1033,7 +1033,7 @@ class PickingMethods(PickingInterface):  # numpydoc ignore=PR01
                             **_kwargs,
                         )
                 except Exception as e:  # pragma: no cover
-                    warnings.warn('Unable to show mesh when picking:\n\n%s', str(e))
+                    warnings.warn(f'Unable to show mesh when picking:\n\n{e}')
 
                 # Reset to the active renderer.
                 loc = self_().renderers.index_to_loc(active_renderer_index)

@@ -190,7 +190,7 @@ class Report(scooby.Report):
         if gpu:
             try:
                 extra_meta = GPUInfo().get_info()
-            except:
+            except Exception:
                 extra_meta = [
                     ('GPU Details', 'error'),
                 ]

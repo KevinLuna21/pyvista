@@ -794,11 +794,11 @@ class BasePlotter(PickingHelper, WidgetHelper):
                                 try:
                                     dataset = dataset.extract_surface()
                                     mapper.SetInputData(dataset)
-                                except:  # pragma: no cover
+                                except Exception as err:  # pragma: no cover
                                     warnings.warn(
                                         'During gLTF export, failed to convert some '
                                         'datasets to PolyData. Exported scene will not have '
-                                        'all datasets.',
+                                        f'all datasets.\n{err}',
                                     )
 
                             if 'Normals' in dataset.point_data:
@@ -809,8 +809,11 @@ class BasePlotter(PickingHelper, WidgetHelper):
                                 array.SetName('NORMAL')
                                 renamed_arrays.append(array)
 
-                        except:  # pragma: no cover
-                            pass
+                        except Exception as err:  # pragma: no cover
+                            warnings.warn(
+                                f'During gLTF export, failed to process normals for one or more '
+                                f'datasets:\n{err}'
+                            )
 
         exporter = vtkGLTFExporter()
         exporter.SetRenderWindow(self.render_window)
@@ -4849,7 +4852,7 @@ class BasePlotter(PickingHelper, WidgetHelper):
         s[:] = scalars
         vtk_scalars.Modified()
         data.Modified()
-        with contextlib.suppress(Exception):
+        with contextlib.suppress(AttributeError):
             # Why are the points updated here? Not all datasets have points
             # and only the scalars array is modified by this function...
             mesh.GetPoints().Modified()
@@ -4951,7 +4954,7 @@ class BasePlotter(PickingHelper, WidgetHelper):
 
         # end movie
         if hasattr(self, 'mwriter'):
-            with suppress(BaseException):
+            with suppress(Exception):
                 self.mwriter.close()
 
         # Remove the global reference to this plotter unless building the

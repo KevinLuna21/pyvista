@@ -4,7 +4,7 @@ from __future__ import annotations
 
 try:
     from vtkmodules import vtkCommonDataModel
-except:  # pragma: no cover
+except ImportError:  # pragma: no cover
     import vtk as vtkCommonDataModel
 
 vtkcell_types = [
@@ -66,5 +66,5 @@ for cell_num_str, cell_str in vtkcell_types:
             cell_num = getattr(vtkCommonDataModel, cell_num_str)
             n_points = getattr(vtkCommonDataModel, cell_str)().GetNumberOfPoints()
             enum_cell_type_nr_points_map[cell_num] = n_points
-        except:  # pragma: no cover
+        except (AttributeError, TypeError):  # pragma: no cover
             pass
